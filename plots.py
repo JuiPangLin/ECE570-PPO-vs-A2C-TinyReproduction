@@ -4,30 +4,31 @@ import pandas as pd
 import os
 
 
-def _aggregate_seeds(dfs, col="ep_rew_mean", n_points=200):
-    # use a fixed evenly-spaced grid so A2C's high log frequency (n_steps=5)
-    # doesn't produce 40k-100k noisy points that ruin the plot
+def _align_and_average(dfs, col="ep_rew_mean", n_points=200):
+    #interpolate all seeds onto a shared fixed grid so A2C's high log frequency (n_steps=5) doesnt produce 40k+ noisy points comparing to PPO's 100
     t_min = max(df["timesteps"].min() for df in dfs)
     t_max = min(df["timesteps"].max() for df in dfs)
-    grid = np.linspace(t_min, t_max, n_points)
+    time_grid = np.linspace(t_min, t_max, n_points)
 
-    aligned = []
+    interpolated_curves = []
     for df in dfs:
-        interp = np.interp(grid, df["timesteps"], df[col].ffill().fillna(0))
-        aligned.append(interp)
-    aligned = np.array(aligned)
-    return grid, aligned.mean(axis=0), aligned.std(axis=0)
+        interp = np.interp(time_grid, df["timesteps"], df[col].ffill().fillna(0))
+        interpolated_curves.append(interp)
+
+    interpolated_curves = np.array(interpolated_curves)
+    return time_grid, interpolated_curves.mean(axis=0), interpolated_curves.std(axis=0)
 
 
 def plot_learning_curves(dfs_ppo, dfs_a2c, env_name, save_path=None):
-    # dfs_ppo and dfs_a2c are lists of dataframes, one per seed
-    steps_ppo, mean_ppo, std_ppo = _aggregate_seeds(dfs_ppo)
-    steps_a2c, mean_a2c, std_a2c = _aggregate_seeds(dfs_a2c)
+    #dfs_ppo and dfs_a2c are lists of dataframes, one per seed
+    steps_ppo, mean_ppo, std_ppo = _align_and_average(dfs_ppo)
+    steps_a2c, mean_a2c, std_a2c = _align_and_average(dfs_a2c)
 
     plt.figure(figsize=(8, 5))
 
+    #steelblue for PPO, darkorange for A2C — consistent across all plots
     plt.plot(steps_ppo, mean_ppo, label="PPO", color="steelblue")
-    plt.fill_between(steps_ppo, mean_ppo - std_ppo, mean_ppo + std_ppo, alpha=0.2, color="steelblue")  # shaded std band
+    plt.fill_between(steps_ppo, mean_ppo - std_ppo, mean_ppo + std_ppo, alpha=0.2, color="steelblue")
 
     plt.plot(steps_a2c, mean_a2c, label="A2C", color="darkorange")
     plt.fill_between(steps_a2c, mean_a2c - std_a2c, mean_a2c + std_a2c, alpha=0.2, color="darkorange")
@@ -45,9 +46,9 @@ def plot_learning_curves(dfs_ppo, dfs_a2c, env_name, save_path=None):
 
 
 def plot_ppo_diagnostics(dfs_ppo, env_name, save_path=None):
-    # aggregate kl and clip fraction across seeds
-    steps_kl, mean_kl, std_kl = _aggregate_seeds(dfs_ppo, col="approx_kl")
-    steps_clip, mean_clip, std_clip = _aggregate_seeds(dfs_ppo, col="clip_fraction")
+    #aggregate KL divergence and clip fraction across seeds
+    steps_kl, mean_kl, std_kl = _align_and_average(dfs_ppo, col="approx_kl")
+    steps_clip, mean_clip, std_clip = _align_and_average(dfs_ppo, col="clip_fraction")
 
     fig, ax1 = plt.subplots(figsize=(8, 5))
 
@@ -56,6 +57,7 @@ def plot_ppo_diagnostics(dfs_ppo, env_name, save_path=None):
     ax1.set_ylabel("KL Divergence", color="blue")
     ax1.tick_params(axis="y", labelcolor="blue")
 
+    #same y-axis for both KL and clip fraction in same graph: KL on left, clip fraction on right
     ax2 = ax1.twinx()
     ax2.plot(steps_clip, mean_clip, color="orange", label="Clip Fraction")
     ax2.fill_between(steps_clip, mean_clip - std_clip, mean_clip + std_clip, alpha=0.15, color="orange")
@@ -65,7 +67,7 @@ def plot_ppo_diagnostics(dfs_ppo, env_name, save_path=None):
     ax1.set_xlabel("Timesteps")
     plt.title(f"PPO Diagnostics on {env_name}")
 
-    # combine legends from both axes
+    #combine legends from both axes into one
     lines1, labels1 = ax1.get_legend_handles_labels()
     lines2, labels2 = ax2.get_legend_handles_labels()
     ax1.legend(lines1 + lines2, labels1 + labels2, loc="upper left")

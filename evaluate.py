@@ -9,7 +9,7 @@ def run_evaluation(model, env_id, n_episodes=10, deterministic=True):
 
     for _ in range(n_episodes):
         env = gym.make(env_id)
-        obs, _ = env.reset()
+        env.reset(seed=seed * 1000 + ep)
         done = False
         episode_return = 0
 
